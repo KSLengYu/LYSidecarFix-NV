@@ -36,6 +36,7 @@ static const char kSidecarFixMarker[] __attribute__((used)) = "SidecarFix-NV";
 
 static BOOL g_use444 = YES;
 static BOOL g_debug = NO;
+static int g_maxKeyInt = 90;
 
 static void *g_orig_lib = NULL;
 static int (*fn_NVDecVT_CreateInstance)(void *, void *, void *, void *) = NULL;
@@ -213,6 +214,8 @@ static OSStatus (*g_orig_vtcscwo)(CFAllocatorRef, int32_t, int32_t, CMVideoCodec
                                   VTCompressionOutputCallback, void *, CFDictionaryRef,
                                   VTCompressionSessionRef *) = NULL;
 static OSStatus (*g_orig_vtset)(VTSessionRef, CFStringRef, CFTypeRef) = NULL;
+static OSStatus (*g_orig_vtenc)(VTCompressionSessionRef, CVImageBufferRef, CMTime, CMTime,
+                                 CFDictionaryRef, void *, VTEncodeInfoFlags *) = NULL;
 static CGDisplayStreamRef (*g_orig_cgds)(CGDirectDisplayID, size_t, size_t, int32_t,
                                          CFDictionaryRef, dispatch_queue_t,
                                          CGDisplayStreamFrameAvailableHandler) = NULL;
@@ -256,9 +259,13 @@ static OSStatus hook_VTCSCWO(CFAllocatorRef alloc, int32_t w, int32_t h,
         OSStatus s2 = setp(*sessOut, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
         OSStatus s3 = setp(*sessOut, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue);
         OSStatus s4 = setp(*sessOut, kVTCompressionPropertyKey_ReferenceBufferCount, (__bridge CFNumberRef)@(1));
+        OSStatus s5 = 0;
+        if (g_maxKeyInt > 0) {
+            s5 = setp(*sessOut, kVTCompressionPropertyKey_MaxKeyFrameInterval, (__bridge CFNumberRef)@(g_maxKeyInt));
+        }
         os_log(OS_LOG_DEFAULT,
-               "SidecarFix-NV: HEVC session %dx%d 444=%d LL=%d RT=%d AFR=%d Speed=%d refs1=%d",
-               w, h, (int)g_use444, (int)s0, (int)s1, (int)s2, (int)s3, (int)s4);
+               "SidecarFix-NV: HEVC session %dx%d 444=%d LL=%d RT=%d AFR=%d Speed=%d refs1=%d keyint=%d(%d)",
+               w, h, (int)g_use444, (int)s0, (int)s1, (int)s2, (int)s3, (int)s4, g_maxKeyInt, (int)s5);
     }
     CFRelease(mspec);
     return st;
@@ -273,6 +280,14 @@ static OSStatus hook_VTSetProp(VTSessionRef sess, CFStringRef key, CFTypeRef val
             val = kCFBooleanTrue;
         } else if (CFEqual(key, kVTCompressionPropertyKey_ReferenceBufferCount)) {
             val = (__bridge CFNumberRef)@(1);
+        } else if (g_maxKeyInt > 0 && CFEqual(key, kVTCompressionPropertyKey_MaxKeyFrameInterval)) {
+            int req = 0;
+            if (val && CFGetTypeID(val) == CFNumberGetTypeID()) {
+                CFNumberGetValue((CFNumberRef)val, kCFNumberIntType, &req);
+            }
+            if (req <= 0 || req > g_maxKeyInt) {
+                val = (__bridge CFNumberRef)@(g_maxKeyInt);
+            }
         }
     }
     OSStatus st = g_orig_vtset(sess, key, val);
@@ -283,6 +298,38 @@ static OSStatus hook_VTSetProp(VTSessionRef sess, CFStringRef key, CFTypeRef val
     if (st != 0 && key && CFEqual(key, kVTCompressionPropertyKey_ProfileLevel)) {
         return 0;
     }
+    return st;
+}
+
+static OSStatus hook_VTEncodeFrame(VTCompressionSessionRef sess, CVImageBufferRef img,
+                                   CMTime pts, CMTime dur, CFDictionaryRef frameProps,
+                                   void *srcFrameRef, VTEncodeInfoFlags *infoOut) {
+    CFMutableDictionaryRef modProps = NULL;
+    CFDictionaryRef passProps = frameProps;
+    if (frameProps) {
+        CFTypeRef fk = CFDictionaryGetValue(frameProps, kVTEncodeFrameOptionKey_ForceKeyFrame);
+        if (fk) {
+            BOOL force = NO;
+            if (CFGetTypeID(fk) == CFBooleanGetTypeID()) {
+                force = CFBooleanGetValue((CFBooleanRef)fk);
+            } else if (CFGetTypeID(fk) == CFNumberGetTypeID()) {
+                int v = 0;
+                CFNumberGetValue((CFNumberRef)fk, kCFNumberIntType, &v);
+                force = (v != 0);
+                if (force) {
+                    modProps = CFDictionaryCreateMutableCopy(NULL, 0, frameProps);
+                    CFDictionarySetValue(modProps, kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue);
+                    passProps = modProps;
+                }
+            }
+            if (g_debug && force) {
+                os_log(OS_LOG_DEFAULT, "SidecarFix-NV: ForceKeyFrame requested (type=%lu)",
+                       (unsigned long)CFGetTypeID(fk));
+            }
+        }
+    }
+    OSStatus st = g_orig_vtenc(sess, img, pts, dur, passProps, srcFrameRef, infoOut);
+    if (modProps) CFRelease(modProps);
     return st;
 }
 
@@ -644,6 +691,11 @@ static void shim_init(void) {
     g_use444 = !(mode && strcmp(mode, "420") == 0);
     const char *dbg = getenv("SIDECARFIX_DEBUG");
     g_debug = (dbg && strcmp(dbg, "1") == 0);
+    const char *ki = getenv("SIDECARFIX_MAX_KEYINT");
+    if (ki && ki[0]) {
+        int v = atoi(ki);
+        g_maxKeyInt = (v >= 0) ? v : 90;
+    }
 
     if (g_use444) setenv("NVMTL_NVENC_HEVC_444", "1", 1);
     setenv("NVENCVT_DEPTH", "1", 1);
@@ -655,6 +707,10 @@ static void shim_init(void) {
     void *p2 = dlsym(RTLD_DEFAULT, "VTSessionSetProperty");
     const uint8_t exp2[15] = {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x50,0x48,0x85,0xff,0x74,0x39};
     g_orig_vtset = make_inline_hook("VTSessionSetProperty", p2, exp2, 15, hook_VTSetProp, 13, 2);
+
+    void *pEnc = dlsym(RTLD_DEFAULT, "VTCompressionSessionEncodeFrame");
+    const uint8_t expEnc[17] = {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x48};
+    g_orig_vtenc = make_inline_hook("VTCompressionSessionEncodeFrame", pEnc, expEnc, 17, hook_VTEncodeFrame, -1, 0);
 
     void *p3 = dlsym(RTLD_DEFAULT, "CGDisplayStreamCreateWithDispatchQueue");
     const uint8_t exp3[13] = {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x48,0x83,0xec,0x38};
