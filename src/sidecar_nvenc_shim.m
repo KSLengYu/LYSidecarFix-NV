@@ -25,6 +25,7 @@
 #import <mach-o/dyld.h>
 #import <mach-o/getsect.h>
 #import <os/log.h>
+#include <os/lock.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -222,6 +223,74 @@ static CGDisplayStreamRef (*g_orig_cgds)(CGDirectDisplayID, size_t, size_t, int3
 static IMP g_orig_pf_base = NULL;
 static IMP g_orig_pf_mac = NULL;
 
+static CFStringRef g_nvenc_hevc_id = NULL;
+static BOOL g_nvenc_hevc_resolved = NO;
+static os_unfair_lock g_nvenc_id_lock = OS_UNFAIR_LOCK_INIT;
+
+static CFStringRef resolve_nvenc_hevc_encoder_id(void) {
+    os_unfair_lock_lock(&g_nvenc_id_lock);
+    if (g_nvenc_hevc_resolved && g_nvenc_hevc_id) {
+        CFStringRef cached = g_nvenc_hevc_id;
+        os_unfair_lock_unlock(&g_nvenc_id_lock);
+        return cached;
+    }
+
+    CFStringRef exact = NULL;
+    CFStringRef other_nvenc = NULL;
+    CFArrayRef list = NULL;
+    if (VTCopyVideoEncoderList(NULL, &list) == noErr && list) {
+        CFIndex n = CFArrayGetCount(list);
+        for (CFIndex i = 0; i < n; i++) {
+            CFDictionaryRef entry = (CFDictionaryRef)CFArrayGetValueAtIndex(list, i);
+            if (!entry || CFGetTypeID(entry) != CFDictionaryGetTypeID()) continue;
+            CFNumberRef codecNum = (CFNumberRef)CFDictionaryGetValue(entry, kVTVideoEncoderList_CodecType);
+            int32_t ctype = 0;
+            if (!codecNum || CFGetTypeID(codecNum) != CFNumberGetTypeID() ||
+                !CFNumberGetValue(codecNum, kCFNumberSInt32Type, &ctype) ||
+                ctype != kCMVideoCodecType_HEVC) {
+                continue;
+            }
+            CFStringRef encID = (CFStringRef)CFDictionaryGetValue(entry, kVTVideoEncoderList_EncoderID);
+            if (!encID || CFGetTypeID(encID) != CFStringGetTypeID()) continue;
+            NSString *nsID = (__bridge NSString *)encID;
+            if ([nsID rangeOfString:@"alpha" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                [nsID rangeOfString:@"depth" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                continue;
+            }
+            if ([nsID isEqualToString:@"org.nvenc.videoencoder.hevc"]) {
+                exact = (CFStringRef)CFRetain(encID);
+                break;
+            }
+            if (!other_nvenc &&
+                [nsID rangeOfString:@"nvenc" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                other_nvenc = (CFStringRef)CFRetain(encID);
+            }
+        }
+        CFRelease(list);
+    }
+
+    if (exact) {
+        g_nvenc_hevc_id = exact;
+        if (other_nvenc) CFRelease(other_nvenc);
+        g_nvenc_hevc_resolved = YES;
+        os_log(OS_LOG_DEFAULT, "SidecarFix-NV: selected HEVC EncoderID %{public}@",
+               (__bridge NSString *)g_nvenc_hevc_id);
+    } else if (other_nvenc) {
+        g_nvenc_hevc_id = other_nvenc;
+        g_nvenc_hevc_resolved = YES;
+        os_log(OS_LOG_DEFAULT, "SidecarFix-NV: selected HEVC EncoderID %{public}@",
+               (__bridge NSString *)g_nvenc_hevc_id);
+    }
+
+    CFStringRef res = g_nvenc_hevc_id ? g_nvenc_hevc_id : CFSTR("org.nvenc.videoencoder.hevc");
+    if (!g_nvenc_hevc_resolved) {
+        os_log(OS_LOG_DEFAULT, "SidecarFix-NV: fallback HEVC EncoderID %{public}@",
+               (__bridge NSString *)res);
+    }
+    os_unfair_lock_unlock(&g_nvenc_id_lock);
+    return res;
+}
+
 static OSStatus hook_VTCSCWO(CFAllocatorRef alloc, int32_t w, int32_t h,
                              CMVideoCodecType codec, CFDictionaryRef encSpec,
                              CFDictionaryRef srcAttr, CFAllocatorRef compAlloc,
@@ -232,13 +301,7 @@ static OSStatus hook_VTCSCWO(CFAllocatorRef alloc, int32_t w, int32_t h,
         : CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
                                     &kCFTypeDictionaryValueCallBacks);
     if (codec == kCMVideoCodecType_HEVC) {
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^{
-            CFArrayRef l = NULL;
-            VTCopyVideoEncoderList(NULL, &l);
-            if (l) CFRelease(l);
-        });
-        CFDictionarySetValue(mspec, CFSTR("EncoderID"), CFSTR("org.nvenc.videoencoder.hevc"));
+        CFDictionarySetValue(mspec, CFSTR("EncoderID"), resolve_nvenc_hevc_encoder_id());
     }
     VTCompressionOutputCallback passCB = cb;
     void *passRef = refCon;
