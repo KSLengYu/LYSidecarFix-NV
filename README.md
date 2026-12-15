@@ -121,6 +121,8 @@ Only evaluated inside `avconferenced`, `SidecarDisplayAgent`, and `vcp*`:
   Sidecar's video pipeline (`ObjC`, `VideoToolbox`, `CGDisplayStream`, `IOSurface`, GCD, and 256-bit AVX2 user-space conversion) runs in user space rather than the XNU kernel. Attaching directly at `NVMTLDriver`'s `libnvencvt.dylib` plugin entry point avoids `Lilu UserPatcher` complexity and carries zero kernel panic risk.
 - **How resilient is it to minor macOS updates?**  
   All `VideoProcessing` hooks locate their targets via masked byte signatures rather than hardcoded offsets and only patch when a unique single match is verified.
+- **Sidecar connects and encodes normally, but drops to `2560×1440` black bars or stays permanently blurred after toggling Sidebar/Touch Bar?**  
+  That is a `WindowServer` virtual-display geometry/reconfiguration bug under NullMoth `NVRM`/`NVAccel`, outside `SidecarFix-NV`'s video-encoding scope. If you hit it, you can try pairing [`Game-5040/sidecar-fit-macos`](https://github.com/Game-5040/sidecar-fit-macos) with `SidecarFix-NV` (its author reports recovery for both bugs on macOS 26.7.3 + NullMoth 3.4.1; **not tested by us**).
 
 ---
 
@@ -225,6 +227,8 @@ sysctl debug.nvaccel_pageoff_unlocked_wait
   `ObjC` 方法桥接、`VideoToolbox`、`CGDisplayStream`、`IOSurface`、GCD 与 256-bit AVX2 转换全都在用户态运行；直接复用 `NVMTLDriver.bundle` 的 `libnvencvt.dylib` 入口最稳妥，无需 `Lilu UserPatcher` 注入，也没有内核崩溃风险。
 - **macOS 小版本更新后会失效吗？**  
   `VideoProcessing` 补丁采用掩码特征码扫描并校验唯一命中，不依赖死偏移，具备较好的小版本适应性。
+- **随航编码正常，但画面变成 `2560×1440` 上下黑边，或者切换侧边栏/触控栏后一直卡在模糊界面怎么办？**  
+  这是 NullMoth `NVRM`/`NVAccel` 下 `WindowServer` 虚拟显示器的分辨率回退/重配置卡死问题，不在 `SidecarFix-NV` 的视频编码链路范围内。遇到这种情况可以配合使用 [`Game-5040/sidecar-fit-macos`](https://github.com/Game-5040/sidecar-fit-macos)（作者反馈可在 macOS 26.7.3 + NullMoth 3.4.1 下恢复这两种异常；**本仓库未实测该工具**）。
 
 ---
 
