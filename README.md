@@ -1,6 +1,8 @@
-# SidecarFix-NV
+# LYSidecarFix-NV
 
 [简体中文](README.zh-CN.md)
+
+Renamed from `SidecarFix-NV`; runtime log strings remain `SidecarFix-NV`.
 
 User-space Apple Sidecar fix for macOS systems using [NullMoth's NVIDIA Metal driver](https://github.com/nullmoth/nvidia-macos-driver) and [mickys/nvenc](https://github.com/mickys/nvenc), streaming 1-tile HEVC `4:4:4` (`444f`) at up to 60 fps.
 
@@ -50,8 +52,8 @@ Tested on `MacBookPro16,4` (Intel Core Ultra 7 255HX, macOS 26.7.3 build `25G342
 ## Install and uninstall
 
 ```bash
-git clone https://github.com/KSLengYu/SidecarFix-NV.git
-cd SidecarFix-NV
+git clone https://github.com/KSLengYu/LYSidecarFix-NV.git
+cd LYSidecarFix-NV
 sudo ./install.sh
 ```
 

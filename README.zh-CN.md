@@ -1,6 +1,8 @@
-# SidecarFix-NV
+# LYSidecarFix-NV
 
 [English](README.md)
+
+原仓库名 `SidecarFix-NV`；运行日志标识仍为 `SidecarFix-NV`。
 
 给搭载 [NullMoth NVIDIA Metal 驱动](https://github.com/nullmoth/nvidia-macos-driver) 与 [mickys/nvenc](https://github.com/mickys/nvenc) 的黑苹果用的用户态随航（Sidecar）修复层，提供单分块（1-tile）HEVC `4:4:4`（`444f`）60 fps 硬编。
 
@@ -50,8 +52,8 @@ flowchart LR
 ## 安装与卸载
 
 ```bash
-git clone https://github.com/KSLengYu/SidecarFix-NV.git
-cd SidecarFix-NV
+git clone https://github.com/KSLengYu/LYSidecarFix-NV.git
+cd LYSidecarFix-NV
 sudo ./install.sh
 ```
 
