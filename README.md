@@ -27,7 +27,7 @@ flowchart LR
 
 ## Measured performance
 
-Tested on `MacBookPro16,4` (Intel Core Ultra 7 255HX, macOS 26.7.3 build `25G342`) -> `iPad17,1` (`2420 x 1668` Sidecar display) during continuous 60 Hz full-window dragging:
+Tested on `MacBookPro16,4` (Intel Core Ultra 7 255HX, macOS 26.7.3 build `25G342`) -> `iPad17,1` (`2420 x 1668` Sidecar display) over USB (wired Sidecar) during continuous 60 Hz full-window dragging:
 
 | Metric | Measured Result |
 | --- | --- |
@@ -100,7 +100,7 @@ Evaluated in `avconferenced`, `SidecarDisplayAgent`, and `vcp*`:
 
 ## FAQ
 
-- **Can this be packaged as an OpenCore `.kext`?** Sidecar's video pipeline runs in user space (`ObjC`, `VideoToolbox`, `CGDisplayStream`, `IOSurface`, GCD, AVX2). Wrapping `NVMTLDriver`'s `libnvencvt.dylib` entry point avoids `Lilu UserPatcher` and carries no kernel panic risk.
+- **Can this be packaged as an OpenCore `.kext`?** Sidecar's video pipeline runs in user space (`ObjC`, `VideoToolbox`, `CGDisplayStream`, `IOSurface`, GCD, AVX2). Wrapping `NVMTLDriver`'s `libnvencvt.dylib` entry point avoids `Lilu UserPatcher` and avoids kernel-space code patching (it still toggles `NVAccel.kext`'s `debug.nvaccel_pageoff_unlocked_wait` sysctl).
 - **How resilient is it to minor macOS updates?** `VideoProcessing` hooks scan masked byte signatures and only patch when a single match is found.
 - **Sidecar encodes normally, but drops to `2560x1440` black bars or stays blurred after toggling Sidebar/Touch Bar?** That is a `WindowServer` virtual-display geometry/reconfiguration bug under NullMoth `NVRM`/`NVAccel`, outside `SidecarFix-NV`'s scope. [Game-5040/sidecar-fit-macos](https://github.com/Game-5040/sidecar-fit-macos) targets those two bugs (author reports recovery on macOS 26.7.3 + NullMoth 3.4.1; not tested by us).
 

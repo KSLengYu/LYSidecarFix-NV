@@ -27,7 +27,7 @@ flowchart LR
 
 ## 实测数据
 
-测试机：`MacBookPro16,4`（Core Ultra 7 255HX，macOS 26.7.3 `25G342`） -> `iPad17,1`（`2420 x 1668` 随航副屏），60 Hz 全屏窗口连续拖动：
+测试机：`MacBookPro16,4`（Core Ultra 7 255HX，macOS 26.7.3 `25G342`） -> `iPad17,1`（`2420 x 1668` 随航副屏），有线 USB 随航实测，60 Hz 全屏窗口连续拖动：
 
 | 指标 | 实测结果 |
 | --- | --- |
@@ -100,7 +100,7 @@ sysctl debug.nvaccel_pageoff_unlocked_wait
 
 ## 常见问题
 
-- **为什么不做成 OpenCore `.kext`？** 随航视频管线（`ObjC`、`VideoToolbox`、`CGDisplayStream`、`IOSurface`、GCD、AVX2）都在用户态。直接复用 `NVMTLDriver.bundle` 的 `libnvencvt.dylib` 入口可绕开 `Lilu UserPatcher`，没有内核崩溃风险。
+- **为什么不做成 OpenCore `.kext`？** 随航视频管线（`ObjC`、`VideoToolbox`、`CGDisplayStream`、`IOSurface`、GCD、AVX2）都在用户态。直接复用 `NVMTLDriver.bundle` 的 `libnvencvt.dylib` 入口可绕开 `Lilu UserPatcher`，不修改内核代码，避免内核补丁引发的崩溃风险（仍会通过 `sysctl` 设置 `NVAccel.kext` 的 `debug.nvaccel_pageoff_unlocked_wait`）。
 - **macOS 小版本更新会不会失效？** `VideoProcessing` 补丁按掩码特征码扫描，确认唯一命中后才写入。
 - **随航编码正常，但画面变成 `2560x1440` 上下黑边，或切换侧边栏/触控栏后一直模糊？** 这是 NullMoth `NVRM`/`NVAccel` 下 `WindowServer` 虚拟显示器的几何/重配置问题，不在本仓库编码链路范围内。可配合 [Game-5040/sidecar-fit-macos](https://github.com/Game-5040/sidecar-fit-macos) 使用（作者反馈在 macOS 26.7.3 + NullMoth 3.4.1 下可恢复；本仓库未实测）。
 
